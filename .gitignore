@@ -1,0 +1,34 @@
+# macOS
+.DS_Store
+
+# Xcode build output
+build/
+DerivedData/
+*.xcresult
+
+# Xcode per-user state
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+
+# Debug symbols and archives
+*.dSYM
+*.dSYM.zip
+*.ipa
+*.xcarchive
+
+# Playgrounds
+timeline.xctimeline
+playground.xcworkspace
+
+# Reference material kept locally: HP's handbook and photographs are not ours to redistribute
+Manual & Pictures/
+
+# Wrangler caches the account here when release.sh talks to R2.
+.wrangler/
