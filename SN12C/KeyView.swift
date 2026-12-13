@@ -39,9 +39,14 @@ enum Legend {
             switch style {
             case "{":
                 // Serif italics have a smaller x-height, so they are set larger to match.
-                piece.font = .custom("TimesNewRomanPS-BoldItalicMT", size: size * 1.3)
+                // The base of a power is a sturdier letter, as the original draws it.
+                let sturdy = markup.hasSuffix("<x>")
+                piece.font = .custom(sturdy ? "Georgia-BoldItalic" : "TimesNewRomanPS-BoldItalicMT", size: size * (sturdy ? 1.14 : 1.3))
             case "|":
                 piece.font = .custom("TimesNewRomanPSMT", size: size * 1.1)
+            case "~":
+                // A slanted sans, as the original sets the factorial.
+                piece.font = .custom(weight == .bold ? "Helvetica-BoldOblique" : "Helvetica-Oblique", size: size * 1.08)
             case "«":
                 // The exchange key's letters are heavy and sturdy, with little contrast. The y that
                 // carries a power is set a size up, as the original draws it.
@@ -53,16 +58,24 @@ enum Legend {
             case "<":
                 // A key face's superscript: the same heavy letter, at the same size, as a variable.
                 // Beside plain digits the legend is set larger, so the power is scaled back to match.
-                let base = markup.contains("«") ? size : size * 15.5 / 17.5
-                piece.font = .custom("Georgia-BoldItalic", size: base * 1.12)
-                piece.baselineOffset = base * 0.30
+                if markup.contains("{") {
+                    // Raised from a serif letter in a small legend, the power is that letter's
+                    // size and face, as the original sets it.
+                    piece.font = .custom("Georgia-BoldItalic", size: size * 1.14)
+                    piece.baselineOffset = size * 0.36
+                } else {
+                    let base = markup.contains("«") ? size : size * 15.5 / 17.5
+                    piece.font = .custom("Georgia-BoldItalic", size: base * 1.12)
+                    piece.baselineOffset = base * 0.30
+                }
             case "[":
                 piece.font = .custom(weight.fontName, size: size * 0.72)
                 piece.baselineOffset = -size * 0.16
             default:
                 piece.font = .custom(weight.fontName, size: size)
             }
-            piece.kern = tracking
+            // The slanted sans is set close, as the original's is.
+            piece.kern = style == "~" ? 0 : tracking
             result += piece
             run = ""
         }
@@ -71,6 +84,14 @@ enum Legend {
         for character in markup {
             defer { previous = character }
             switch character {
+            case "×" where previous == "2", "÷" where previous == "2":
+                // The sign after the 12 is larger than the font's and centred on the digits' height.
+                flush()
+                var sign = AttributedString(String(character))
+                sign.font = .custom(weight.fontName, size: size * 1.3)
+                sign.baselineOffset = size * 0.02
+                sign.kern = tracking
+                result += sign
             case "+" where previous == "Σ", "−" where previous == "Σ":
                 // The sign after a sigma is larger than the font's and centred on the sigma's height.
                 flush()
@@ -79,21 +100,29 @@ enum Legend {
                 sign.baselineOffset = size * 0.07
                 sign.kern = tracking
                 result += sign
+            case "Σ":
+                // The original's sigma is a bold serif, as tall as the capitals beside it.
+                flush()
+                var sigma = AttributedString("Σ")
+                sigma.font = .custom("TimesNewRomanPS-BoldMT", size: size * 1.09)
+                sigma.kern = tracking
+                result += sigma
             case "{", "[", "<", "‹", "«":
                 flush()
                 if character == "<" {
                     // A sliver of space, so the superscript stands clear of what it is raised from.
+                    // A leaning serif letter reaches into it, so there it is wider.
                     var gap = AttributedString(" ")
-                    gap.font = .custom(weight.fontName, size: size * 0.35)
+                    gap.font = .custom(weight.fontName, size: size * (markup.contains("{") ? 0.60 : 0.35))
                     result += gap
                 }
                 style = character
             case "}", "]", ">", "›", "»":
                 flush()
                 style = " "
-            case "|":
+            case "|", "~":
                 flush()
-                style = style == "|" ? " " : "|"
+                style = style == character ? " " : character
             case "²":
                 // The font's own superscript two is small, so a raised 2 at a larger size stands in.
                 flush()
@@ -154,10 +183,12 @@ struct LegendText: View {
         case radical(String)
         case integral(upper: String, lower: String)
         case hattedY
+        case hattedX
         case barredX
         case lessOrEqual
         case reciprocal
         case equals
+        case delta
     }
 
     private var pieces: [Piece] {
@@ -174,6 +205,9 @@ struct LegendText: View {
             case "≷":
                 flush()
                 result.append(.exchange)
+            case "Δ":
+                flush()
+                result.append(.delta)
             case "≤":
                 flush()
                 result.append(.lessOrEqual)
@@ -203,6 +237,11 @@ struct LegendText: View {
                 // The font's macron is narrower than the letter, so the bar is drawn.
                 flush()
                 result.append(.barredX)
+                rest = rest.dropFirst(2)
+            case "{" where rest.hasPrefix("x\u{0302}}"):
+                // The font's circumflex is narrow and close to the letter, so the hat is drawn.
+                flush()
+                result.append(.hattedX)
                 rest = rest.dropFirst(2)
             case "{" where rest.hasPrefix("ŷ}"):
                 // The font's circumflex is narrow and close to the letter, so the hat is drawn.
@@ -247,6 +286,17 @@ struct LegendText: View {
                         .padding(.leading, size * (heavy ? 0.10 : 0.17))
                         .padding(.trailing, size * (heavy ? 0.10 : 0.17) + (heavy ? 0.5 : 0))
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size * 0.04 }
+                case .delta:
+                    // The original's delta is an open triangle with even strokes, a little wider
+                    // than it is tall, which no system font's is. On a key face it stands a
+                    // little taller than the capitals. In a blue legend it is their height, with
+                    // some air before the letters that follow.
+                    let small = weight == .bold
+                    DeltaGlyph()
+                        .stroke(.foreground, style: StrokeStyle(lineWidth: size * 0.125, lineJoin: .miter))
+                        .frame(width: size * (small ? 0.86 : 0.91), height: size * (small ? 0.78 : 0.82))
+                        .padding(.trailing, size * (small ? 0.14 : 0.05))
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] + size * (small ? 0.02 : -0.04) }
                 case .lessOrEqual:
                     // The original's sign has a slanted lower bar and light strokes, which no system
                     // font's has. It stands on the baseline, about as wide as the x beside it.
@@ -290,7 +340,7 @@ struct LegendText: View {
                         .padding(.trailing, size * 0.16)
                         .overlay(
                             RadicalGlyph()
-                                .stroke(.foreground, style: StrokeStyle(lineWidth: size * 0.11, lineJoin: .miter))
+                                .stroke(.foreground, style: StrokeStyle(lineWidth: size * 0.135, lineJoin: .miter))
                                 // The bar runs half a point past the legend's own width, which moves its
                                 // tick right without shifting the letter the legend is centred on.
                                 .padding(.trailing, -0.5))
@@ -302,6 +352,15 @@ struct LegendText: View {
                                 .fill(.foreground)
                                 .frame(width: size * 0.78, height: size * 0.10)
                                 .offset(x: -size * 0.01, y: size * 0.26)
+                        }
+                case .hattedX:
+                    // A hat as wide as the x, standing clear of it.
+                    Text(Legend.text("{x}", size: size, weight: weight, tracking: tracking))
+                        .overlay(alignment: .topLeading) {
+                            HatGlyph()
+                                .stroke(.foreground, style: StrokeStyle(lineWidth: size * 0.085, lineCap: .round))
+                                .frame(width: size * 0.70, height: size * 0.17)
+                                .offset(x: size * 0.04, y: size * 0.18)
                         }
                 case .hattedY:
                     // A hat as wide as the top of the y, standing clear of it.
@@ -384,6 +443,19 @@ private struct SlashGlyph: Shape {
         var path = Path()
         path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        return path
+    }
+}
+
+/// An open triangle standing on its base, drawn inside its frame so the stroke stays within it.
+private struct DeltaGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let inset = rect.height * 0.07
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY + inset * 1.6))
+        path.addLine(to: CGPoint(x: rect.maxX - inset * 1.2, y: rect.maxY - inset))
+        path.addLine(to: CGPoint(x: rect.minX + inset * 1.2, y: rect.maxY - inset))
+        path.closeSubpath()
         return path
     }
 }
@@ -655,7 +727,9 @@ private struct KeyCapStyle: ButtonStyle {
     private static func faceOffset(_ key: Key) -> CGFloat {
         switch key {
         case .swap: -1.2
-        case .yx: 0.3
+        case .yx: -1.2
+        // The tall x makes the line taller still.
+        case .clx: -1.7
         default: 1.3
         }
     }
