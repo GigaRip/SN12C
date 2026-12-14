@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // -----------------------------------------------------------------------------
 
-// Renders the README screenshots: the front showing π, the back, and the front showing
+// Renders the README screenshots: the front showing a future value, the back, and the front showing
 // what the self-test ends on.
 // The images are PNGs with a transparent background around the calculator's rounded case.
 //
@@ -29,9 +29,17 @@ struct MakeScreenshots {
         let folder = URL(fileURLWithPath: CommandLine.arguments[1])
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
+        // The handbook's second example, page 12: $5,000 at 5.35% compounded twice a year
+        // is worth $10,470.85 after 14 years.
         var calculator = Calculator()
-        calculator.x = .pi
-        calculator.places = 9
+        let example: [Key] = [
+            .shiftF, .swap,
+            .d1, .d4, .enter, .d2, .multiply, .n,
+            .d5, .dot, .d3, .d5, .enter, .d2, .divide, .i,
+            .d5, .d0, .d0, .d0, .chs, .pv,
+            .fv,
+        ]
+        for key in example { _ = calculator.press(key) }
         let front = CalculatorView(model: CalculatorModel(calculator: calculator)).fixedSize()
         let size = try write(front, to: folder.appendingPathComponent("front.png"))
 
