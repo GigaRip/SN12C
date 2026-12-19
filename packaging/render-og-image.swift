@@ -54,12 +54,12 @@ let title = NSAttributedString(string: "SN-12C", attributes: [
 	.foregroundColor: ink,
 	.kern: -1.2,
 ])
-title.draw(at: NSPoint(x: 52, y: 322))
-let tagline = NSAttributedString(string: "Financial calculator\nfor macOS.", attributes: [
+title.draw(at: NSPoint(x: 52, y: 342))
+let tagline = NSAttributedString(string: "Financial calculator\nfor macOS\nand Windows.", attributes: [
 	.font: NSFont.systemFont(ofSize: 30, weight: .regular),
 	.foregroundColor: muted,
 ])
-tagline.draw(in: NSRect(x: 55, y: 222, width: 330, height: 84))
+tagline.draw(in: NSRect(x: 55, y: 200, width: 330, height: 126))
 
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: arguments[2]))
