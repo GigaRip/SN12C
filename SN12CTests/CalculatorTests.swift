@@ -248,6 +248,15 @@ struct Machine {
         #expect(m.press("21 R/S") == "42.00")
     }
 
+    @Test func aSteppedPauseDoesNotRunOn() {
+        var m = Machine()
+        // 01 PSE, 02 1, 03 +. Stepping the pause leaves the program stopped on line 02.
+        m.press("f R/S f Rdn g R/S 1 + f R/S f Rdn")
+        #expect(m.press("5 SST") == "5.00")
+        #expect(m.calculator.pc == 2)
+        #expect(!m.calculator.pausing)
+    }
+
     @Test func memoryGrowsBySevenLines() {
         var m = Machine()
         #expect(m.press("f R/S f Rdn 1 2 3 4 5 6 7 8") == "08-      8")

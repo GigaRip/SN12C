@@ -249,7 +249,9 @@ struct Calculator: Codable, Equatable {
         switch heldAction {
         case .step:
             step()
+            // SST takes one line and stops, and a PSE that was stepped is over with it.
             running = false
+            pausing = false
         case .run:
             running = true
         case nil: break
