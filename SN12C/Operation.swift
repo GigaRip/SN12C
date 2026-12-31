@@ -90,6 +90,9 @@ enum Op: Codable, Equatable {
     case stoFinancial(Int), rclFinancial(Int)
     /// RCL g CFj and RCL g Nj.
     case rclFlow, rclFlowCount
+    /// RCL g R/S, which the keyboard does not show: it checks n as RCL g CFj does and
+    /// recalls nothing.
+    case rclNothing
     /// RCL g 12× and RCL g 12÷: n as years, and i as a yearly rate.
     case rclYears, rclYearlyRate
     case fix(Int), sci
@@ -136,6 +139,7 @@ enum Op: Codable, Equatable {
         case .rclYearlyRate: return ["45", "43", "12"]
         case .rclFlow: return ["45", "43", "14"]
         case .rclFlowCount: return ["45", "43", "15"]
+        case .rclNothing: return ["45", "43", "31"]
         case .fix(let places): return ["42", String(places)]
         case .sci: return ["42", "48"]
         case .gto(let line): return ["43", "33", DecimalFloat.padded(UInt64(line), to: 2)]
@@ -203,6 +207,7 @@ enum Op: Codable, Equatable {
                 case .i: return .op(.rclYearlyRate)
                 case .pmt: return .op(.rclFlow)
                 case .fv: return .op(.rclFlowCount)
+                case .rs: return .op(.rclNothing)
                 default: return .invalid
                 }
             }
@@ -225,9 +230,9 @@ enum Op: Codable, Equatable {
 
     /// g GTO and two digits, or g GTO, the point and two digits to go to a line by hand.
     private static func gotoLine(_ keys: [Key]) -> Parse {
-        var digits = keys
-        let byHand = digits.first == .dot
-        if byHand { digits.removeFirst() }
+        // A decimal point anywhere among the digits makes it GTO . and is not a digit itself.
+        let byHand = keys.contains(.dot)
+        let digits = keys.filter { $0 != .dot }
         guard digits.allSatisfy({ $0.digit != nil }) else { return .invalid }
         guard digits.count == 2, let tens = digits[0].digit, let units = digits[1].digit else {
             return digits.count < 2 ? .incomplete : .invalid

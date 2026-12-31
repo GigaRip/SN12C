@@ -189,6 +189,113 @@ struct Machine {
     }
 }
 
+@Suite struct FinancialEdgesTests {
+    @Test func twelveTimesAndTwelveDivideLeaveLastXAlone() {
+        var m = Machine()
+        #expect(m.press("3 ENTER 4 + 5 g n") == "60.00")
+        #expect(m.press("g ENTER") == "4.00")
+        m = Machine()
+        #expect(m.press("3 ENTER 4 + 5 g i") == "0.42")
+        #expect(m.press("g ENTER") == "4.00")
+    }
+
+    @Test func straightLineLongAfterTheLifeIsZero() {
+        var m = Machine()
+        #expect(m.press("1 EEX 8 n f %T") == "0.00")
+        #expect(m.press("5 n 1000 PV 1 EEX 30 f %T") == "0.00")
+    }
+
+    @Test func aFinancialKeyStillCalculatesAfterDepreciation() {
+        var m = Machine()
+        // SL straight after PV is stored leaves FV ready to be worked out.
+        #expect(m.press("8 n 5 PV f %T") == "0.62")
+        #expect(m.press("FV") == "-5.00")
+        // A number keyed in between makes FV a store, as ever.
+        m = Machine()
+        #expect(m.press("8 n 5 PV 3 f %T") == "0.62")
+        #expect(m.press("FV") == "0.62")
+    }
+
+    @Test func sumOfTheYearsDigitsLeavesANumberInPMT() {
+        var m = Machine()
+        // A life of 8.25 years leaves 8 + 2 × 0.25.
+        #expect(m.press("8.25 n 5 PV 3 PMT 1 f D%") == "1.08")
+        #expect(m.press("RCL PMT") == "8.50")
+        // Past the asset's life PMT is left alone.
+        m = Machine()
+        #expect(m.press("2 n 5 PV 3 PMT 9 f D%") == "0.00")
+        #expect(m.press("RCL PMT") == "3.00")
+    }
+
+    @Test func aLifeOfTenDigitsIsRefused() {
+        var m = Machine()
+        #expect(m.press("1 EEX 10 n 5 PV 2 f %T") == "Error 5")
+        #expect(m.press("CLx 1 EEX 9 n 2 f %T") == "0.00")
+    }
+
+    @Test func twelveTimesPastTheLargestNumberIsErrorOne() {
+        var m = Machine()
+        #expect(m.press("9 EEX 99 g n") == "Error 1")
+        // The next number keyed in replaces X, and n is left alone.
+        #expect(m.press("2") == "9.000000 99")
+        #expect(m.press("x<>y") == "0.00")
+        #expect(m.press("RCL n") == "0.00")
+    }
+
+    @Test func percentOfATotalKeepsATinyAnswer() {
+        var m = Machine()
+        #expect(m.press("3 CHS EEX 50 ENTER 1 CHS EEX 50 CHS %T") == "3.333333-99")
+    }
+
+    @Test func amortizingAFractionOfAPaymentIsRefused() {
+        var m = Machine()
+        m.press("5 i 1000 PV 50 CHS PMT")
+        #expect(m.press("2.5 f n") == "Error 5")
+        #expect(m.press("CLx 2 f n") == "-100.00")
+        #expect(m.press("RCL PV") == "1,000.00")
+    }
+
+    @Test func amortizingAtARateOfMinusOneHundredLeavesTwoZeros() {
+        var m = Machine()
+        #expect(m.press("100 CHS i 1000 PV 3 ENTER 4 ENTER 7 f n") == "Error 5")
+        #expect(m.press("CLx") == "0.00")
+        #expect(m.press("x<>y") == "0.00")
+        #expect(m.press("Rdn Rdn") == "7.00")
+    }
+
+    @Test func amortizingAfterSigmaPlusLosesTheNumberOfPayments() {
+        var m = Machine()
+        // Σ+ disables stack lift, so the principal replaces the 1 it left in X.
+        #expect(m.press("5 i 1000 PV 50 CHS PMT 7 ENTER 8 ENTER 3 S+ f n") == "-50.00")
+        #expect(m.press("x<>y") == "0.00")
+        #expect(m.press("Rdn Rdn") == "8.00")
+        #expect(m.press("Rdn") == "7.00")
+    }
+
+    @Test func amortizingRoundsTheBalanceAsTheDisplayShowsIt() {
+        var m = Machine()
+        // 7.93 is taken as 8, so the interest at 44% is 4 and not 3.
+        #expect(m.press("f 0 44 i 7.93 PV 8 CHS PMT 1 f n") == "-4.")
+        #expect(m.press("x<>y") == "-4.")
+        #expect(m.press("RCL PV") == "4.")
+    }
+
+    @Test func amortizedInterestTakesThePaymentsSignWhenItRoundsToNothing() {
+        var m = Machine()
+        #expect(m.press("g 7 f 0 267 n 16 i 3.55 PV PMT") == "-0.5")
+        #expect(m.press("8 f n") == "-10.")
+    }
+
+    // The HP-12C works through any number of payments, at about six a second. SN-12C
+    // stops at ten million, which would take the real one nineteen days.
+    @Test func amortizingMoreThanTenMillionPaymentsIsRefused() {
+        var m = Machine()
+        m.press("5 i 10000 PV 200 CHS PMT")
+        #expect(m.press("1 EEX 9 f n") == "Error 5")
+        #expect(m.press("CLx 12 f n") == "-7,175.14")
+    }
+}
+
 @Suite struct CalendarTests {
     @Test func aDateSomeDaysOn() {
         var m = Machine()
@@ -276,6 +383,99 @@ struct Machine {
         #expect(m.press("5 SST") == "5.00")
         #expect(m.calculator.pc == 2)
         #expect(!m.calculator.pausing)
+    }
+
+    @Test func aTestThatFailsAtTheKeyboardSkipsALine() {
+        var m = Machine()
+        m.press("f R/S f Rdn 1 2 3 f R/S g Rdn 01")
+        // x is 5, so x=0 fails and line 01 is passed over.
+        m.press("5 g CLx")
+        #expect(m.calculator.pc == 2)
+        // x=0 holds, and the program stays where it is.
+        m.press("0 g CLx")
+        #expect(m.calculator.pc == 2)
+        // 5 is not less than or equal to 3.
+        m.press("3 ENTER 5 g x<>y")
+        #expect(m.calculator.pc == 3)
+        #expect(m.press("f R/S") == "03-      3")
+    }
+
+    @Test func aSkipFromTheLastLineGoesToLineZeroAndOnToLineOne() {
+        var m = Machine()
+        m.press("f R/S f Rdn 1 2 3 f R/S g Rdn 08 5 g CLx")
+        #expect(m.calculator.pc == 0)
+        m.press("g CLx")
+        #expect(m.calculator.pc == 1)
+        // SST then shows and runs the line the skip stopped on.
+        #expect(m.hold("g CLx SST") == "02-      2")
+    }
+
+    @Test func clearRegSendsTheProgramToLineZero() {
+        var m = Machine()
+        m.press("f R/S f Rdn 1 2 3 f R/S g Rdn 02 f CLx")
+        #expect(m.calculator.pc == 0)
+        #expect(m.press("f R/S") == "00-")
+    }
+
+    @Test func clearRegDoesNothingInProgramMode() {
+        var m = Machine()
+        m.press("7 STO 1 9 n 4 ENTER 5 ENTER 6")
+        #expect(m.press("f R/S f CLx") == "00-")
+        #expect(m.press("f R/S") == "6.00")
+        #expect(m.press("x<>y") == "5.00")
+        #expect(m.press("RCL 1") == "7.00")
+        #expect(m.press("RCL n") == "9.00")
+    }
+
+    @Test func aPointInsideGTOGoesToTheLineByHand() {
+        var m = Machine()
+        // In Run mode the point starts no number, and the GTO still takes its second digit.
+        #expect(m.press("3 ENTER g Rdn 0 . 7") == "3.00")
+        #expect(m.calculator.pc == 7)
+        // In Program mode it makes GTO . of it: the program moves, and no line goes in.
+        #expect(m.press("f R/S f Rdn 1 g Rdn 0 . 4") == "04-43,33 00")
+        #expect(m.press("g Rdn . 0 . 1") == "01-      1")
+    }
+
+    @Test func aSteppedFinancialKeyCalculatesAfterASteppedStore() {
+        var m = Machine()
+        // 01 6, 02 0, 03 n, 04 PMT. PMT straight after n being stored works out the payment.
+        m.press("f R/S f Rdn 6 0 n PMT f R/S")
+        #expect(m.press("SST SST SST") == "60.00")
+        #expect(m.press("SST") == "0.00")
+        #expect(m.press("RCL PMT") == "0.00")
+        // And when R/S carries on from the store.
+        m.press("f CLx f R/S f Rdn 6 0 n PMT f R/S SST SST SST R/S")
+        #expect(m.press("RCL PMT") == "0.00")
+    }
+
+    @Test func recallGRunStopRecallsNothing() {
+        var m = Machine()
+        // With n at zero the stack lifts and X stays: 6, 6 and 8, then the 7 lifts it again.
+        #expect(m.press("8 ENTER 6 RCL g R/S") == "6.00")
+        #expect(m.press("7 x<>y") == "6.00")
+        #expect(m.press("Rdn") == "7.00")
+        #expect(m.press("Rdn") == "6.00")
+        // It checks n as RCL g CFj does.
+        #expect(m.press("21 n RCL g R/S") == "Error 6")
+        // In a program it is a line of its own, not an R/S.
+        #expect(m.press("CLx f R/S f Rdn 1 RCL g R/S") == "02-45,43 31")
+    }
+
+    @Test func aRunningProgramStopsOnALineThatOverflows() {
+        var m = Machine()
+        m.press("f R/S f Rdn * 7 f R/S")
+        #expect(m.press("9 EEX 60 ENTER ENTER R/S") == "9.999999 99")
+        // It stops on the line itself, and R/S would try it again.
+        #expect(m.press("f R/S") == "01-     20")
+        #expect(m.press("f R/S R/S") == "9.999999 99")
+        // 70! is past the largest number too.
+        m = Machine()
+        #expect(m.press("f R/S f Rdn 70 g 3 7 f R/S R/S") == "9.999999 99")
+        #expect(m.press("f R/S") == "03-  43  3")
+        // At the keyboard nothing stops: the next number goes in as usual.
+        m = Machine()
+        #expect(m.press("9 EEX 60 ENTER 9 EEX 60 * 7") == "7.")
     }
 
     @Test func memoryGrowsBySevenLines() {

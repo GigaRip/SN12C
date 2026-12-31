@@ -355,7 +355,7 @@ struct Calculator: Codable, Equatable {
                 guard line <= program.count else { throw CalcError(code: 4) }
                 pc = line
             case .sst:
-                financialPending = false
+                // A financial key left ready to calculate stays ready for the stepped line.
                 transient = .line(nextLine)
                 heldAction = .step
             case .bst:
@@ -385,7 +385,8 @@ struct Calculator: Codable, Equatable {
                 endEntry()
                 compound.toggle()
             case .fn(.runStop):
-                financialPending = false
+                // As with SST, a financial key left ready to calculate stays ready for the
+                // line the program starts on.
                 endEntry()
                 transient = .line(nextLine)
                 heldAction = .run

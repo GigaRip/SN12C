@@ -1585,6 +1585,12 @@ extension Firmware {
         real(x) { Number.multiply(Number(y), $0.scaled(by: -2)) }
     }
 
+    /// What percent x is of the total y: x / (y / 100). A zero y is Error 0. Only the
+    /// answer is held to the range, so a quotient too small to show does not lose it.
+    static func realPercentTotal(y: DecimalFloat, x: DecimalFloat) -> RealResult {
+        real(x) { try Number.divide($0, Number(y).scaled(by: -2)) }
+    }
+
     /// The percent difference of x from y: (x - y) / (y / 100). A zero y is Error 0.
     static func realPercentChange(y: DecimalFloat, x: DecimalFloat) -> RealResult {
         real(x) { x in

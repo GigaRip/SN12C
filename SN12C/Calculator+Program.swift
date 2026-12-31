@@ -44,7 +44,8 @@ extension Calculator {
         case .fn(.monthDayYear):
             dayMonthYear = false
         case .fn(.clearRegisters):
-            try? perform(op)
+            // CLEAR REG does nothing in Program mode, and is not a line either.
+            break
         case .sto(let register, .some) where register > 4:
             // Storage arithmetic on a register that cannot take it is refused as it is keyed.
             error = 4
@@ -103,7 +104,12 @@ extension Calculator {
                 endEntry()
                 running = false
             default:
-                try perform(program[line - 1], inProgram: true)
+                // A running program stops on a line whose answer is past the largest number,
+                // with that number on the display.
+                if try perform(program[line - 1], inProgram: true), running {
+                    pc = line
+                    running = false
+                }
             }
         } catch let failure as CalcError {
             error = failure.code
@@ -128,6 +134,12 @@ extension Calculator {
     /// the last line passes over line 00, where a program would stop, and goes on at 01.
     mutating func skipLine() {
         pc = pc == program.count + 1 ? 1 : pc + 1
+    }
+
+    /// A test that fails when keyed in Run mode passes over a line too: the program moves
+    /// on by one, from the last line to line 00 and from line 00 to line 01.
+    mutating func skipLineFromKeyboard() {
+        pc = pc >= program.count ? 0 : pc + 1
     }
 
     // MARK: - Program lines

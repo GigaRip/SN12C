@@ -11,8 +11,11 @@ import Foundation
 
 /// What each instruction does.
 extension Calculator {
-    /// Executes an instruction, from the keyboard or from a program line.
-    mutating func perform(_ op: Op, inProgram: Bool = false) throws {
+    /// Executes an instruction, from the keyboard or from a program line. It returns
+    /// whether the answer went past the largest number, which stops a running program.
+    @discardableResult
+    mutating func perform(_ op: Op, inProgram: Bool = false) throws -> Bool {
+        var overflowed = false
         let solving = financialPending
         financialPending = false
         switch op {
@@ -89,6 +92,12 @@ extension Calculator {
         case .rclFlowCount:
             endEntry()
             push(flowCounts[try flowIndex()])
+        case .rclNothing:
+            // With n at zero the stack lifts as for a recall, and X stays as it was. With
+            // n at one or more the HP-12C does not come back, which is not copied here.
+            endEntry()
+            _ = try flowIndex()
+            push(x)
         case .fix(let digits):
             endEntry()
             places = digits
@@ -97,10 +106,11 @@ extension Calculator {
             endEntry()
             scientific = true
         case .fn(let fn):
-            try function(fn, solving: solving, inProgram: inProgram)
+            try function(fn, solving: solving, inProgram: inProgram, overflowed: &overflowed)
         default:
             break
         }
+        return overflowed
     }
 
     /// X rounded to what the display shows, as RND and AMORT round.
@@ -109,12 +119,18 @@ extension Calculator {
         scientific ? value : value.rounded(decimalPlaces: places)
     }
 
-    private func result(_ real: Firmware.RealResult) throws -> DecimalFloat {
+    private func result(_ real: Firmware.RealResult, _ overflowed: inout Bool) throws -> DecimalFloat {
         if let code = real.error { throw CalcError(code: code) }
+        if real.overflow { overflowed = true }
         return real.value
     }
 
-    private mutating func function(_ fn: Fn, solving: Bool, inProgram: Bool) throws {
+    private func result(_ sum: (value: DecimalFloat, overflow: Bool), _ overflowed: inout Bool) -> DecimalFloat {
+        if sum.overflow { overflowed = true }
+        return sum.value
+    }
+
+    private mutating func function(_ fn: Fn, solving: Bool, inProgram: Bool, overflowed: inout Bool) throws {
         if let index = fn.financial {
             try financialKey(index, solving: solving)
             return
@@ -123,32 +139,30 @@ extension Calculator {
         var lifts: Bool? = true
         switch fn {
         case .add:
-            binary(DecimalFloat.add(y, x).value)
+            binary(result(DecimalFloat.add(y, x), &overflowed))
         case .subtract:
-            binary(DecimalFloat.subtract(y, x).value)
+            binary(result(DecimalFloat.subtract(y, x), &overflowed))
         case .multiply:
-            binary(DecimalFloat.multiply(y, x).value)
+            binary(result(DecimalFloat.multiply(y, x), &overflowed))
         case .divide:
             guard let quotient = DecimalFloat.divide(y, x) else { throw CalcError(code: 0) }
-            binary(quotient.value)
+            binary(result(quotient, &overflowed))
         case .power:
-            binary(try result(Firmware.realPower(y: y, x: x)))
+            binary(try result(Firmware.realPower(y: y, x: x), &overflowed))
         case .reciprocal:
-            unary(try result(Firmware.realReciprocal(x)))
+            unary(try result(Firmware.realReciprocal(x), &overflowed))
         case .sqrt:
-            unary(try result(Firmware.realSqrt(x)))
+            unary(try result(Firmware.realSqrt(x), &overflowed))
         case .exp:
-            unary(try result(Firmware.realExp(x)))
+            unary(try result(Firmware.realExp(x), &overflowed))
         case .ln:
-            unary(try result(Firmware.realLn(x)))
+            unary(try result(Firmware.realLn(x), &overflowed))
         case .percent:
-            unary(try result(Firmware.realPercent(y: y, x: x)))
+            unary(try result(Firmware.realPercent(y: y, x: x), &overflowed))
         case .percentChange:
-            unary(try result(Firmware.realPercentChange(y: y, x: x)))
+            unary(try result(Firmware.realPercentChange(y: y, x: x), &overflowed))
         case .percentTotal:
-            // Divided first, so that a total too large to show overflows as the original's does.
-            guard let quotient = DecimalFloat.divide(x, y) else { throw CalcError(code: 0) }
-            unary(DecimalFloat.multiply(quotient.value, DecimalFloat(100)).value)
+            unary(try result(Firmware.realPercentTotal(y: y, x: x), &overflowed))
         case .frac:
             unary(x.fractionalPart)
         case .int:
@@ -159,9 +173,10 @@ extension Calculator {
             guard x.isInteger, !x.negative else { throw CalcError(code: 0) }
             // Past 69! the answer is the largest number there is.
             if let value = x.integerMagnitude, value <= 69 {
-                unary(try result(Firmware.realFactorial(x)))
+                unary(try result(Firmware.realFactorial(x), &overflowed))
             } else {
                 unary(.largest)
+                overflowed = true
             }
         case .rollDown:
             (x, y, z, t) = (y, z, t, x)
@@ -170,10 +185,10 @@ extension Calculator {
         case .lastX:
             push(lastX)
         case .xLessEqualY:
-            if inProgram, DecimalFloat.compare(x, y) > 0 { skipLine() }
+            if DecimalFloat.compare(x, y) > 0 { inProgram ? skipLine() : skipLineFromKeyboard() }
             lifts = nil
         case .xEqualZero:
-            if inProgram, !x.isZero { skipLine() }
+            if !x.isZero { inProgram ? skipLine() : skipLineFromKeyboard() }
             lifts = nil
         case .begin:
             // BEG and END leave a financial key ready to calculate again.
@@ -258,15 +273,29 @@ extension Calculator {
             z = .zero
             t = .zero
             lastX = .zero
+            // It also sends the program back to line 00.
+            pc = 0
 
         // Finance and the calendar.
         case .twelveTimes:
-            unary(DecimalFloat.multiply(x, DecimalFloat(12)).value)
+            // Past the largest number is Error 1, as for storage arithmetic, and the next
+            // number keyed in replaces X.
+            let years = DecimalFloat.multiply(x, DecimalFloat(12))
+            guard !years.overflow else {
+                liftEnabled = false
+                throw CalcError(code: 1)
+            }
+            // 12× and 12÷ leave LSTx as it was.
+            let before = lastX
+            unary(years.value)
+            lastX = before
             financial[0] = x
             financialPending = true
             lifts = false
         case .twelveDivide:
+            let before = lastX
             unary(DecimalFloat.divide(x, DecimalFloat(12))?.value ?? .zero)
+            lastX = before
             financial[1] = x
             financialPending = true
             lifts = false
@@ -284,7 +313,7 @@ extension Calculator {
             guard x.isInteger, !x.negative, let count = x.integerMagnitude, count <= 99 else { throw CalcError(code: 6) }
             flowCounts[index] = x
         case .amortize:
-            try amortize()
+            if try amortize() { overflowed = true }
         case .interest:
             try simpleInterest()
         case .netPresentValue:
@@ -308,7 +337,12 @@ extension Calculator {
         case .bondPrice, .bondYield:
             try bond(yield: fn == .bondYield)
         case .straightLine, .sumOfYears, .decliningBalance:
+            // Depreciation that gives an answer leaves stack lift, and a financial key left
+            // ready to calculate, just as they were: straight after PV is stored, FV then
+            // works out FV.
             try depreciation(fn)
+            financialPending = solving
+            lifts = nil
         case .date:
             try addDays()
         case .daysBetween:

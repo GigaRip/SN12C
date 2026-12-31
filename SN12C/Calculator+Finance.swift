@@ -517,34 +517,55 @@ extension Calculator {
     // MARK: - Amortization and simple interest
 
     /// AMORT: the interest and the principal paid over the number of payments in X.
-    mutating func amortize() throws {
-        guard !x.negative, let payments = x.integerPart.integerMagnitude, payments >= 1 else { throw CalcError(code: 5) }
+    /// The most payments AMORT will work through. The HP-12C takes any number and works
+    /// through them at about six a second, so this many would keep it busy for nineteen days.
+    static let mostPayments = 10_000_000
+
+    /// It returns whether any amount went past the largest number.
+    mutating func amortize() throws -> Bool {
+        guard !x.negative, x.isInteger, !x.isZero else { throw CalcError(code: 5) }
+        // A rate of -100% or below is refused, as the other financial functions refuse it,
+        // but only after two zeros have gone into the stack where the answers would.
+        guard DecimalFloat.compare(financial[1], DecimalFloat(-100)) > 0 else {
+            push(.zero)
+            push(.zero)
+            throw CalcError(code: 5)
+        }
+        guard let payments = x.integerMagnitude, payments <= Self.mostPayments else { throw CalcError(code: 5) }
         let rate = DecimalFloat.divide(financial[1], DecimalFloat(100))?.value ?? .zero
         // The payment is taken as the display shows it.
         let payment = roundedForDisplay(financial[3])
-        var remaining = financial[2]
+        // The balance is taken as the display shows it too.
+        var remaining = roundedForDisplay(financial[2])
         var interestPaid = DecimalFloat.zero, principalPaid = DecimalFloat.zero
+        var overflowed = false
+        /// The value of a sum or product, noting whether it overflowed.
+        func value(_ result: (value: DecimalFloat, overflow: Bool)) -> DecimalFloat {
+            if result.overflow { overflowed = true }
+            return result.value
+        }
         for index in 0..<payments {
             // With payments at the beginning, the first one of all carries no interest.
             let free = begin && index == 0 && financial[0].isZero
             // The interest on the balance is rounded as the display shows it. What the
             // payment leaves after it is worked out first, and the balance moves by that,
             // which matters once the sums are too long for ten digits.
-            let interest = free ? DecimalFloat.zero : roundedForDisplay(DecimalFloat.multiply(remaining, rate).value)
-            let principal = DecimalFloat.add(payment, interest).value
-            remaining = roundedForDisplay(DecimalFloat.add(remaining, principal).value)
+            let interest = free ? DecimalFloat.zero : roundedForDisplay(value(DecimalFloat.multiply(remaining, rate)))
+            let principal = value(DecimalFloat.add(payment, interest))
+            remaining = roundedForDisplay(value(DecimalFloat.add(remaining, principal)))
             // The interest is totalled as an amount, and shown with the payment's sign.
-            interestPaid = DecimalFloat.add(interestPaid, interest.magnitude).value
-            principalPaid = DecimalFloat.add(principalPaid, principal).value
+            interestPaid = value(DecimalFloat.add(interestPaid, interest.magnitude))
+            principalPaid = value(DecimalFloat.add(principalPaid, principal))
         }
-        if payment.negative { interestPaid = interestPaid.negated }
+        // The sign is the payment's own, even when the payment rounds to nothing.
+        if financial[3].negative { interestPaid = interestPaid.negated }
         financial[0] = DecimalFloat.add(financial[0], DecimalFloat(payments)).value
         financial[2] = remaining
-        // The number of payments and what was in Y move up to make room.
-        t = y
-        z = x
-        x = interestPaid
-        y = principalPaid
+        // The principal and then the interest go in as two numbers recalled would, so the
+        // number of payments stays in Z unless stack lift was disabled, as after ENTER or Σ+.
+        push(principalPaid)
+        push(interestPaid)
+        return overflowed
     }
 
     /// INT: simple interest on PV over n days at i a year, on a 360-day year in X and a
@@ -693,11 +714,19 @@ extension Calculator {
     /// depreciate. n is the life, PV the cost, FV the salvage value and i the DB factor.
     mutating func depreciation(_ method: Fn) throws {
         let life = dd(0), cost = dd(2), salvage = dd(4), factor = dd(1)
-        guard !life.isNegative, !life.isZero, !x.negative, !x.isZero, x.isInteger,
-              let year = x.integerMagnitude, year <= 100_000
-        else { throw CalcError(code: 5) }
+        guard !life.isNegative, !life.isZero, !x.negative, !x.isZero, x.isInteger else { throw CalcError(code: 5) }
+        // A year too large to count is long after any life there can be.
+        let year = x.integerMagnitude ?? Int.max
+        // Declining balance is worked out a year at a time, so it alone has a limit, the one
+        // AMORT has, and only for years inside the asset's life: later ones have nothing
+        // left to take.
+        if method == .decliningBalance, year > Self.mostPayments, DD(Double(year - 1)) < life { throw CalcError(code: 5) }
+        // A life of ten digits or more is refused.
+        guard life < DD(1e10) else { throw CalcError(code: 5) }
         let whole = life.truncated, part = life - whole
         let yearsSum = (whole + DD.one) * (whole + DD(2) * part) / DD(2)
+        // SOYD leaves one factor of that sum in PMT, unless the asset's life is already over.
+        if method == .sumOfYears, DD(Double(year - 1)) < life { financial[3] = rounded(whole + DD(2) * part) }
 
         /// What is left to depreciate after so many years.
         func remaining(_ years: Int) -> DD {
