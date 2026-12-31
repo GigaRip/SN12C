@@ -33,6 +33,12 @@ On randomly generated sequences, 200 or more of each kind, every display agrees 
 arithmetic and functions, display formats, registers and stack, statistics, time value of
 money, amortization, dates, depreciation, program entry and running programs.
 
+The statistics were tried on 9,500 more sequences, made to look at every digit of every
+answer and at numbers whose squares pass either end of the range, and every display
+agrees. That includes a fault of the HP-12C's own: its square root goes wrong on numbers
+of 1E250 and beyond, which only the correlation coefficient of enormous numbers ever
+reaches, and there r comes out as 9.999999999E99 or 0 on both.
+
 Two differences are known:
 
 | Kind of sequence | Sequences tried | Known difference |

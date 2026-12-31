@@ -236,6 +236,27 @@ struct Machine {
         var m = Machine()
         #expect(m.press("f SST g 0") == "Error 2")
     }
+
+    @Test func correlationOfVeryLargePointsOverflows() {
+        // The squares of these numbers are past the largest number, and r comes from the
+        // root of a number near 1E252. The HP-12C's square root halves an exponent of 250
+        // or more wrongly, which leaves r past the largest number as well.
+        var m = Machine()
+        #expect(m.press("f SST 2.05 CHS EEX 55 ENTER 9.56 EEX 70 S+ 8.71 CHS EEX 3 g 2 x<>y") == "9.999999 99")
+        #expect(m.press("f SST 4.62 EEX 90 ENTER 3.86 EEX 55 S+ 9.83 CHS EEX 13 g 2 x<>y") == "-9.999999 99")
+    }
+
+    @Test func correlationOfVerySmallPointsUnderflows() {
+        // The same fault with an exponent below -250 leaves r too small to hold.
+        var m = Machine()
+        #expect(m.press("f SST 1.22 CHS EEX 53 CHS ENTER 6.31 EEX 77 CHS S+ 4.90 EEX 56 g 2 x<>y") == "0.00")
+    }
+
+    @Test func correlationOfLargePointsShortOfTheFault() {
+        // Roots of numbers up to 1E249 are right, and r stays between -1 and 1.
+        var m = Machine()
+        #expect(m.press("f SST 2 EEX 60 ENTER 3 EEX 60 S+ 5 g 2 x<>y") == "-1.00")
+    }
 }
 
 @Suite struct ProgramTests {

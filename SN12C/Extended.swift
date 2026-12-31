@@ -71,8 +71,30 @@ struct Extended: Codable, Equatable {
         while (root + 1) * (root + 1) <= radicand { root += 1 }
         var result = Extended()
         result.mantissa = UInt64(root)
-        result.exponent = (exponent - (even ? 0 : 1)) / 2
+        result.exponent = Self.halved(exponent)
         return result
+    }
+
+    /// Half an exponent, as the HP-12C's square root works it out: five times the exponent
+    /// with its last digit dropped, in three digits of which 500 and up stand for negative
+    /// numbers. It is half the exponent, rounded down, from -500 to 249. Past that the
+    /// HP-12C goes wrong, and this goes wrong with it: 252 gives -74. Only the correlation
+    /// coefficient of very large or very small points takes such a root.
+    private static func halved(_ exponent: Int) -> Int {
+        let digits = ((exponent % 1000) + 1000) % 1000
+        // Twice the exponent, with what passes three digits kept in a fourth.
+        var low = 2 * digits % 1000
+        var fourth = 2 * digits / 1000
+        // Four times, in three digits only. A carry out of them turns the fourth digit into
+        // its nines complement.
+        let doubled = 2 * low
+        low = doubled % 1000
+        if doubled >= 1000 { fourth = 9 - fourth }
+        // Five times, and the carry of that goes into the fourth digit.
+        let sum = digits + low
+        fourth = (fourth + sum / 1000) % 10
+        let shifted = fourth * 100 + sum % 1000 / 10
+        return shifted >= 500 ? shifted - 1000 : shifted
     }
 
     static func + (a: Extended, b: Extended) -> Extended {
